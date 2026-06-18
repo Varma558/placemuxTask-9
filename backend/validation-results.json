@@ -1,0 +1,22 @@
+{
+  "isolation": {
+    "pass": true,
+    "errors": []
+  },
+  "audit": {
+    "pass": true,
+    "errors": []
+  },
+  "auth": {
+    "pass": true,
+    "errors": []
+  },
+  "integrity": {
+    "pass": true,
+    "errors": []
+  },
+  "performance": {
+    "tables": [],
+    "indexes": []
+  }
+}

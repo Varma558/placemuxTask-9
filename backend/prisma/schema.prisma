@@ -1,0 +1,401 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+  COLLEGE_ADMIN
+  COMPANY_ADMIN
+  RECRUITER
+}
+
+enum AssessmentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum SessionStatus {
+  STARTED
+  IN_PROGRESS
+  SUBMITTED
+  ABANDONED
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+model User {
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  email              String              @unique
+  password           String
+  mustChangePassword Boolean             @default(false) @map("must_change_password")
+  role               Role                @default(STUDENT)
+  isVerified         Boolean             @default(false) @map("is_verified")
+  otp                String?
+  otpExpiry          DateTime?           @map("otp_expiry")
+  resetOtp           String?             @map("reset_otp")
+  resetOtpExpiry     DateTime?           @map("reset_otp_expiry")
+  refreshTokenHash   String?             @db.Text
+  companyId          Int?                @map("company_id")
+  collegeId          Int?                @map("college_id")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  company            Company?            @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  college            College?            @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+  profile            StudentProfile?
+  sessions           AssessmentSession[]
+  scores             Score[]
+  skillPassports     SkillPassport[]
+  recommendations    Recommendation[]
+  analyticsEvents    AnalyticsEvent[]
+  jobApplications    JobApplication[]
+  auditLogs          AuditLog[]
+  offPlatformPlacements OffPlatformPlacement[]
+  reviewedRequests      AccessRequest[]
+  userSessions          UserSession[]
+
+  @@map("users")
+}
+
+model UserSession {
+  id             Int       @id @default(autoincrement())
+  userId         Int       @map("user_id")
+  loginAt        DateTime  @default(now()) @map("login_at")
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at")
+  logoutAt       DateTime? @map("logout_at")
+  isActive       Boolean   @default(true) @map("is_active")
+  ipAddress      String?   @map("ip_address")
+  userAgent      String?   @db.Text @map("user_agent")
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_sessions")
+}
+
+model StudentProfile {
+  id                Int      @id @default(autoincrement())
+  userId            Int      @unique @map("user_id")
+  college           String?
+  branch            String?
+  graduationYear    Int?     @map("graduation_year")
+  skills            Json?
+  resumeUrl         String?  @db.Text @map("resume_url")
+  avatarUrl         String?  @db.Text @map("avatar_url")
+  linkedinUrl       String?  @map("linkedin_url")
+  githubUrl         String?  @map("github_url")
+  portfolioUrl      String?  @map("portfolio_url")
+  profileCompletion Int      @default(0) @map("profile_completion")
+  currentReadinessScore    Float    @default(0) @map("current_readiness_score")
+  currentAssessmentAverage Float    @default(0) @map("current_assessment_average")
+  currentPassportScore     Float    @default(0) @map("current_passport_score")
+  
+  enrollmentVerified        Boolean   @default(false) @map("enrollment_verified")
+  profileVerified           Boolean   @default(false) @map("profile_verified")
+  resumeVerified            Boolean   @default(false) @map("resume_verified")
+
+  collegeId         Int?     @map("college_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collegeEntity     College? @relation(fields: [collegeId], references: [id], onDelete: SetNull)
+
+  @@index([currentReadinessScore])
+  @@index([college])
+
+  @@map("student_profiles")
+}
+
+model Assessment {
+  id              Int                 @id @default(autoincrement())
+  title           String
+  description     String              @db.Text
+  durationMinutes Int                 @map("duration_minutes")
+  totalQuestions  Int                 @map("total_questions")
+  status          AssessmentStatus    @default(DRAFT)
+  createdAt       DateTime            @default(now()) @map("created_at")
+  questions       Question[]
+  sessions        AssessmentSession[]
+
+  @@map("assessments")
+}
+
+model Question {
+  id            Int        @id @default(autoincrement())
+  assessmentId  Int        @map("assessment_id")
+  questionText  String     @map("question_text") @db.Text
+  optionA       String     @map("option_a")
+  optionB       String     @map("option_b")
+  optionC       String     @map("option_c")
+  optionD       String     @map("option_d")
+  correctAnswer String     @map("correct_answer")
+  skillTag      String     @map("skill_tag")
+  difficulty    Difficulty
+  createdAt     DateTime   @default(now()) @map("created_at")
+  assessment    Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  responses     Response[]
+
+  @@map("questions")
+}
+
+model AssessmentSession {
+  id               Int                @id @default(autoincrement())
+  userId           Int                @map("user_id")
+  assessmentId     Int                @map("assessment_id")
+  status           SessionStatus      @default(STARTED)
+  currentDifficulty Difficulty        @default(MEDIUM) @map("current_difficulty")
+  startedAt        DateTime           @default(now()) @map("started_at")
+  endedAt          DateTime?          @map("ended_at")
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assessment       Assessment         @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  responses        Response[]
+  score            Score?
+  proctoringEvents ProctoringEvent[]
+
+  @@map("assessment_sessions")
+}
+
+model Response {
+  id             Int               @id @default(autoincrement())
+  sessionId      Int               @map("session_id")
+  questionId     Int               @map("question_id")
+  selectedAnswer String            @map("selected_answer")
+  isCorrect      Boolean           @map("is_correct")
+  answeredAt     DateTime          @default(now()) @map("answered_at")
+  session        AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question       Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionId])
+  @@map("responses")
+}
+
+model Score {
+  id             Int               @id @default(autoincrement())
+  sessionId      Int               @unique @map("session_id")
+  userId         Int               @map("user_id")
+  totalQuestions Int               @map("total_questions")
+  correctAnswers Int               @map("correct_answers")
+  wrongAnswers   Int               @map("wrong_answers")
+  percentage     Float
+  verified       Boolean           @default(false)
+  integrityVerdict String          @default("REVIEW_REQUIRED") @map("integrity_verdict")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  session        AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("scores")
+}
+
+model ProctoringEvent {
+  id              Int               @id @default(autoincrement())
+  sessionId       Int               @map("session_id")
+  eventType       String            @map("event_type")
+  confidenceScore Float?            @map("confidence_score")
+  metadata        Json?
+  createdAt       DateTime          @default(now()) @map("created_at")
+  session         AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("proctoring_events")
+}
+
+model SkillPassport {
+  id        Int    @id @default(autoincrement())
+  userId    Int    @map("user_id")
+  skillName String @map("skill_name")
+  score     Float
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, skillName])
+  @@map("skill_passports")
+}
+
+model JobRole {
+  id              Int              @id @default(autoincrement())
+  roleName        String           @map("role_name")
+  description     String           @db.Text
+  requiredSkills  Json?            @map("required_skills")
+  recommendations Recommendation[]
+
+  @@map("job_roles")
+}
+
+model Recommendation {
+  id         Int     @id @default(autoincrement())
+  userId     Int     @map("user_id")
+  roleId     Int     @map("role_id")
+  matchScore Float   @map("match_score")
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       JobRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@map("recommendations")
+}
+
+model AnalyticsEvent {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  eventName String   @map("event_name")
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("analytics_events")
+}
+
+model College {
+  id              Int              @id @default(autoincrement())
+  name            String
+  code            String           @unique
+  location        String?
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+  students              StudentProfile[]
+  administrators        User[]
+  offPlatformPlacements OffPlatformPlacement[]
+
+  @@map("colleges")
+}
+
+model Company {
+  id              Int              @id @default(autoincrement())
+  name            String
+  website         String?
+  logoUrl         String?          @db.Text @map("logo_url")
+  verified        Boolean          @default(false)
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  recruiters      User[]
+  jobs            Job[]
+
+  @@map("companies")
+}
+
+model Job {
+  id              Int              @id @default(autoincrement())
+  companyId       Int              @map("company_id")
+  title           String
+  description     String           @db.Text
+  requirements    Json?
+  location        String?
+  salary          String?
+  packageMin      Float?           @map("package_min")
+  packageMax      Float?           @map("package_max")
+  status          String           @default("OPEN")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  applications    JobApplication[]
+
+  @@map("jobs")
+}
+
+enum ApplicationStatus {
+  APPLIED
+  REVIEWED
+  SHORTLISTED
+  INTERVIEWING
+  SELECTED
+  REJECTED
+}
+
+model JobApplication {
+  id              Int              @id @default(autoincrement())
+  jobId           Int              @map("job_id")
+  userId          Int              @map("user_id")
+  status          ApplicationStatus @default(APPLIED)
+  appliedAt       DateTime         @default(now()) @map("applied_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  job             Job              @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, userId])
+  @@map("job_applications")
+}
+
+model AuditLog {
+  id              Int              @id @default(autoincrement())
+  userId          Int              @map("user_id")
+  action          String
+  target          String?
+  metadata        Json?
+  createdAt       DateTime         @default(now()) @map("created_at")
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("audit_logs")
+}
+
+model SystemConfig {
+  key         String   @id
+  value       String   @db.Text
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_configs")
+}
+
+model OffPlatformPlacement {
+  id              Int      @id @default(autoincrement())
+  userId          Int      @map("user_id")
+  collegeId       Int      @map("college_id")
+  companyName     String   @map("company_name")
+  jobRole         String   @map("job_role")
+  salaryPackage   Float?   @map("salary_package")
+  joiningDate     DateTime? @map("joining_date")
+  placementSource String   @map("placement_source")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  college         College  @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+
+  @@map("off_platform_placements")
+}
+
+enum RequestType {
+  COMPANY
+  COLLEGE
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AccessRequest {
+  id               Int           @id @default(autoincrement())
+  type             RequestType
+  status           RequestStatus @default(PENDING)
+  organizationName String        @map("organization_name")
+  representativeName String      @map("representative_name")
+  email            String        @unique
+  phone            String?
+  website          String?
+  description      String?       @db.Text
+  notes            String?       @db.Text
+  reviewedById     Int?          @map("reviewed_by_id")
+  reviewedAt       DateTime?     @map("reviewed_at")
+  rejectionReason  String?       @map("rejection_reason") @db.Text
+  credentialDeliveryStatus DeliveryStatus @default(PENDING) @map("credential_delivery_status")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  reviewedBy       User?         @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@map("access_requests")
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}

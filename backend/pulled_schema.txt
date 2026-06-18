@@ -1,0 +1,214 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               Int                 @id @default(autoincrement())
+  name             String
+  email            String              @unique
+  password         String
+  role             Role                @default(STUDENT)
+  isVerified       Boolean             @default(false) @map("is_verified")
+  refreshTokenHash String?             @db.Text
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+  analyticsEvents  AnalyticsEvent[]
+  sessions         AssessmentSession[]
+  recommendations  Recommendation[]
+  scores           Score[]
+  skillPassports   SkillPassport[]
+  profile          StudentProfile?
+
+  @@map("users")
+}
+
+model StudentProfile {
+  id                Int      @id @default(autoincrement())
+  userId            Int      @unique @map("user_id")
+  college           String?
+  branch            String?
+  graduationYear    Int?     @map("graduation_year")
+  skills            Json?
+  resumeUrl         String?  @map("resume_url")
+  profileCompletion Int      @default(0) @map("profile_completion")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_profiles")
+}
+
+model Assessment {
+  id              Int                 @id @default(autoincrement())
+  title           String
+  description     String              @db.Text
+  durationMinutes Int                 @map("duration_minutes")
+  totalQuestions  Int                 @map("total_questions")
+  status          AssessmentStatus    @default(DRAFT)
+  createdAt       DateTime            @default(now()) @map("created_at")
+  sessions        AssessmentSession[]
+  questions       Question[]
+
+  @@map("assessments")
+}
+
+model Question {
+  id            Int        @id @default(autoincrement())
+  assessmentId  Int        @map("assessment_id")
+  questionText  String     @map("question_text") @db.Text
+  optionA       String     @map("option_a")
+  optionB       String     @map("option_b")
+  optionC       String     @map("option_c")
+  optionD       String     @map("option_d")
+  correctAnswer String     @map("correct_answer")
+  skillTag      String     @map("skill_tag")
+  difficulty    Difficulty
+  createdAt     DateTime   @default(now()) @map("created_at")
+  assessment    Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  responses     Response[]
+
+  @@index([assessmentId], map: "questions_assessment_id_fkey")
+  @@map("questions")
+}
+
+model AssessmentSession {
+  id                Int               @id @default(autoincrement())
+  userId            Int               @map("user_id")
+  assessmentId      Int               @map("assessment_id")
+  status            SessionStatus     @default(STARTED)
+  currentDifficulty Difficulty        @default(MEDIUM) @map("current_difficulty")
+  startedAt         DateTime          @default(now()) @map("started_at")
+  endedAt           DateTime?         @map("ended_at")
+  assessment        Assessment        @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  proctoringEvents  ProctoringEvent[]
+  responses         Response[]
+  score             Score?
+
+  @@index([assessmentId], map: "assessment_sessions_assessment_id_fkey")
+  @@index([userId], map: "assessment_sessions_user_id_fkey")
+  @@map("assessment_sessions")
+}
+
+model Response {
+  id             Int               @id @default(autoincrement())
+  sessionId      Int               @map("session_id")
+  questionId     Int               @map("question_id")
+  selectedAnswer String            @map("selected_answer")
+  isCorrect      Boolean           @map("is_correct")
+  answeredAt     DateTime          @default(now()) @map("answered_at")
+  question       Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  session        AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionId])
+  @@index([questionId], map: "responses_question_id_fkey")
+  @@map("responses")
+}
+
+model Score {
+  id               Int               @id @default(autoincrement())
+  sessionId        Int               @unique @map("session_id")
+  userId           Int               @map("user_id")
+  totalQuestions   Int               @map("total_questions")
+  correctAnswers   Int               @map("correct_answers")
+  wrongAnswers     Int               @map("wrong_answers")
+  percentage       Float
+  verified         Boolean           @default(false)
+  integrityVerdict String            @default("REVIEW_REQUIRED") @map("integrity_verdict")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  session          AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "scores_user_id_fkey")
+  @@map("scores")
+}
+
+model ProctoringEvent {
+  id              Int               @id @default(autoincrement())
+  sessionId       Int               @map("session_id")
+  eventType       String            @map("event_type")
+  confidenceScore Float?            @map("confidence_score")
+  metadata        Json?
+  createdAt       DateTime          @default(now()) @map("created_at")
+  session         AssessmentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId], map: "proctoring_events_session_id_fkey")
+  @@map("proctoring_events")
+}
+
+model SkillPassport {
+  id        Int    @id @default(autoincrement())
+  userId    Int    @map("user_id")
+  skillName String @map("skill_name")
+  score     Float
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, skillName])
+  @@map("skill_passports")
+}
+
+model JobRole {
+  id              Int              @id @default(autoincrement())
+  roleName        String           @map("role_name")
+  description     String           @db.Text
+  requiredSkills  Json?            @map("required_skills")
+  recommendations Recommendation[]
+
+  @@map("job_roles")
+}
+
+model Recommendation {
+  id         Int     @id @default(autoincrement())
+  userId     Int     @map("user_id")
+  roleId     Int     @map("role_id")
+  matchScore Float   @map("match_score")
+  role       JobRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId], map: "recommendations_role_id_fkey")
+  @@map("recommendations")
+}
+
+model AnalyticsEvent {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  eventName String   @map("event_name")
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([userId], map: "analytics_events_user_id_fkey")
+  @@map("analytics_events")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum AssessmentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum SessionStatus {
+  STARTED
+  IN_PROGRESS
+  SUBMITTED
+  ABANDONED
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+
