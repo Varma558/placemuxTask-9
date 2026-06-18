@@ -3,6 +3,12 @@ import { api } from "./axios";
 export const adminApi = {
   getDashboardStats: () => api.get("/admin/dashboard/stats").then(res => res.data?.data || res.data || res),
   getUsers: (params) => api.get("/admin/users", { params }).then(res => res.data?.data || res.data || res),
+  getCompanies: () => api.get("/admin/companies").then(res => res.data?.data || res.data || res),
+  getColleges: () => api.get("/admin/colleges").then(res => res.data?.data || res.data || res),
+  createUser: (data) => api.post("/admin/users", data).then(res => res.data?.data || res.data || res),
+  updateUser: (id, data) => api.put(`/admin/users/${id}`, data).then(res => res.data?.data || res.data || res),
+  deleteUser: (id) => api.delete(`/admin/users/${id}`).then(res => res.data?.data || res.data || res),
+  resetUserPassword: (id) => api.post(`/admin/users/${id}/reset-password`).then(res => res.data?.data || res.data || res),
   updateUserStatus: (id, data) => api.patch(`/admin/users/${id}/status`, data).then(res => res.data?.data || res.data || res),
   getActiveSessions: (params) => api.get("/admin/sessions", { params }).then(res => res.data?.data || res.data || res),
   getSettings: () => api.get("/admin/settings").then(res => res.data?.data || res.data || res),

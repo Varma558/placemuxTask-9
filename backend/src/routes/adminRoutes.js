@@ -14,6 +14,12 @@ adminRoutes.get("/dashboard/stats", controller.getDashboardStats);
 
 // User Management
 adminRoutes.get("/users", controller.getUsers);
+adminRoutes.get("/companies", controller.getCompanies);
+adminRoutes.get("/colleges", controller.getColleges);
+adminRoutes.post("/users", controller.createUser);
+adminRoutes.put("/users/:id", controller.updateUser);
+adminRoutes.delete("/users/:id", controller.deleteUser);
+adminRoutes.post("/users/:id/reset-password", controller.resetUserPassword);
 adminRoutes.patch("/users/:id/status", controller.updateUserStatus);
 adminRoutes.get("/sessions", controller.getActiveSessions);
 

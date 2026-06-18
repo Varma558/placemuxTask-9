@@ -13,8 +13,8 @@ export const getDashboardStats = async () => {
     sessionsData,
     activeUsers
   ] = await Promise.all([
-    prisma.user.count(),
-    prisma.user.count({ where: { role: "STUDENT" } }),
+    prisma.user.count({ where: { isDeleted: false } }),
+    prisma.user.count({ where: { isDeleted: false, role: "STUDENT" } }),
     prisma.company.count(),
     prisma.college.count(),
     prisma.assessment.count(),
@@ -69,8 +69,10 @@ export const getDashboardStats = async () => {
 };
 
 // --- USER MANAGEMENT ---
+export const listCompanies = async () => prisma.company.findMany({ select: { id: true, name: true } });
+export const listColleges = async () => prisma.college.findMany({ select: { id: true, name: true } });
 export const listUsers = async ({ page = 1, limit = 10, search = "", role = "ALL" }) => {
-  const where = {};
+  const where = { isDeleted: false };
   if (role !== "ALL") where.role = role;
   if (search) {
     where.OR = [
@@ -79,7 +81,18 @@ export const listUsers = async ({ page = 1, limit = 10, search = "", role = "ALL
     ];
   }
 
-  const [total, users] = await Promise.all([
+  const [
+    total,
+    users,
+    statTotalUsers,
+    statStudents,
+    statCompanyAdmins,
+    statCollegeAdmins,
+    statAdmins,
+    statVerified,
+    statSuspended,
+    statActiveSessions
+  ] = await Promise.all([
     prisma.user.count({ where }),
     prisma.user.findMany({
       where,
@@ -96,19 +109,39 @@ export const listUsers = async ({ page = 1, limit = 10, search = "", role = "ALL
         company: { select: { name: true } },
         college: { select: { name: true } }
       }
-    })
+    }),
+    prisma.user.count({ where: { isDeleted: false } }),
+    prisma.user.count({ where: { isDeleted: false, role: "STUDENT" } }),
+    prisma.user.count({ where: { isDeleted: false, role: "COMPANY_ADMIN" } }),
+    prisma.user.count({ where: { isDeleted: false, role: "COLLEGE_ADMIN" } }),
+    prisma.user.count({ where: { isDeleted: false, role: "ADMIN" } }),
+    prisma.user.count({ where: { isDeleted: false, isVerified: true } }),
+    prisma.user.count({ where: { isDeleted: false, isVerified: false } }),
+    prisma.userSession.count({ where: { isActive: true, user: { isDeleted: false } } })
   ]);
+
+  const stats = {
+    totalUsers: statTotalUsers,
+    students: statStudents,
+    companyAdmins: statCompanyAdmins,
+    collegeAdmins: statCollegeAdmins,
+    admins: statAdmins,
+    verified: statVerified,
+    suspended: statSuspended,
+    activeSessions: statActiveSessions
+  };
 
   return {
     users,
     total,
     page: Number(page),
-    totalPages: Math.ceil(total / limit)
+    totalPages: Math.ceil(total / limit),
+    stats
   };
 };
 
 export const listActiveSessions = async ({ page = 1, limit = 10, search = "" }) => {
-  const where = { isActive: true };
+  const where = { isActive: true, user: { isDeleted: false } };
   if (search) {
     where.user = {
       OR: [
@@ -141,7 +174,7 @@ export const listActiveSessions = async ({ page = 1, limit = 10, search = "" }) 
 
 export const updateUserStatus = async (adminId, userId, { isVerified }) => {
   const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
-  if (!user) throw new AppError("User not found", 404);
+  if (!user || user.isDeleted) throw new AppError("User not found", 404);
   
   const updated = await prisma.user.update({
     where: { id: Number(userId) },
@@ -521,3 +554,135 @@ export const listProctoringSessions = async ({ page = 1, limit = 10 }) => {
 
   return { sessions, total, page: Number(page), totalPages: Math.ceil(total / limit) };
 };
+
+// --- USER CRUD ACTIONS ---
+export const createUser = async (adminId, data) => {
+  const { name, email, role, password, companyId, collegeId, sendEmail } = data;
+  
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing && !existing.isDeleted) throw new AppError("Email already exists", 400);
+
+  const crypto = await import("crypto");
+  const bcrypt = await import("bcryptjs");
+  
+  const tempPassword = password || crypto.randomBytes(8).toString("hex");
+  const hashedPassword = await bcrypt.default.hash(tempPassword, 10);
+
+  const user = await prisma.user.create({
+    data: {
+      name,
+      email,
+      role,
+      password: hashedPassword,
+      isVerified: true,
+      mustChangePassword: true,
+      companyId: companyId ? Number(companyId) : null,
+      collegeId: collegeId ? Number(collegeId) : null,
+    }
+  });
+
+  const { logAudit } = await import("./auditService.js");
+  await logAudit({
+    userId: adminId,
+    action: "USER_CREATED",
+    target: `User: ${user.id}`,
+    metadata: { role, email }
+  });
+
+  if (sendEmail) {
+    const { sendCredentialEmail } = await import("./emailService.js");
+    try {
+      await sendCredentialEmail(email, name, "PlaceMux", role, tempPassword);
+    } catch (err) {
+      console.error("Failed to send credentials", err);
+    }
+  }
+
+  return { id: user.id, name: user.name, email: user.email, role: user.role };
+};
+
+export const updateUser = async (adminId, userId, data) => {
+  const { name, email, role, isVerified } = data;
+
+  if (email) {
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing && existing.id !== Number(userId) && !existing.isDeleted) {
+      throw new AppError("Email already in use", 400);
+    }
+  }
+
+  const user = await prisma.user.update({
+    where: { id: Number(userId) },
+    data: { name, email, role, isVerified },
+    select: { id: true, name: true, email: true, role: true, isVerified: true }
+  });
+
+  const { logAudit } = await import("./auditService.js");
+  await logAudit({
+    userId: adminId,
+    action: "USER_UPDATED",
+    target: `User: ${user.id}`,
+    metadata: { updatedFields: Object.keys(data) }
+  });
+
+  return user;
+};
+
+export const deleteUser = async (adminId, userId) => {
+  const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
+  if (!user || user.isDeleted) throw new AppError("User not found", 404);
+
+  if (user.id === Number(adminId)) {
+    throw new AppError("Cannot delete your own account", 400);
+  }
+  if (user.email === "admin@placemux.com" && user.role === "ADMIN") {
+    throw new AppError("Protected account cannot be deleted", 400);
+  }
+
+  await prisma.user.update({
+    where: { id: Number(userId) },
+    data: { isDeleted: true, deletedAt: new Date() }
+  });
+
+  const { logAudit } = await import("./auditService.js");
+  await logAudit({
+    userId: adminId,
+    action: "USER_DELETED",
+    target: `User: ${user.id}`
+  });
+
+  return { success: true };
+};
+
+export const resetUserPassword = async (adminId, userId) => {
+  const user = await prisma.user.findUnique({ where: { id: Number(userId) } });
+  if (!user || user.isDeleted) throw new AppError("User not found", 404);
+
+  const crypto = await import("crypto");
+  const bcrypt = await import("bcryptjs");
+  
+  const newTempPassword = crypto.randomBytes(8).toString("hex");
+  const hashedPassword = await bcrypt.default.hash(newTempPassword, 10);
+
+  await prisma.user.update({
+    where: { id: Number(userId) },
+    data: { password: hashedPassword, mustChangePassword: true }
+  });
+
+  const { logAudit } = await import("./auditService.js");
+  await logAudit({
+    userId: adminId,
+    action: "USER_PASSWORD_RESET",
+    target: `User: ${user.id}`
+  });
+
+  const { sendCredentialEmail } = await import("./emailService.js");
+  try {
+    await sendCredentialEmail(user.email, user.name, "PlaceMux", user.role, newTempPassword);
+  } catch (err) {
+    console.error("Failed to send reset credentials", err);
+  }
+
+  return { success: true };
+};
+

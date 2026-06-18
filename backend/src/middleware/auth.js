@@ -15,7 +15,7 @@ export const requireAuth = async (req, res, next) => {
     if (!token) throw new AppError("Missing access token", 401);
     const payload = jwt.verify(token, env.jwtAccessSecret);
     const user = await prisma.user.findUnique({ where: { id: Number(payload.sub) } });
-    if (!user) throw new AppError("User not found", 401);
+    if (!user || user.isDeleted) throw new AppError("User not found", 401);
     req.user = user;
     
     // Track session activity asynchronously

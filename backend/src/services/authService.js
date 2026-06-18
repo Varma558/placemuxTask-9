@@ -48,7 +48,7 @@ export const register = async ({ name, email, password }) => {
 
 export const verifyOtp = async ({ email, otp }) => {
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) throw new AppError("User not found", 404);
+  if (!user || user.isDeleted) throw new AppError("User not found", 404);
   if (user.isVerified) throw new AppError("Email is already verified", 400);
   if (!user.otp || user.otp !== otp) throw new AppError("Invalid OTP", 400);
   if (!user.otpExpiry || new Date() > user.otpExpiry) throw new AppError("OTP has expired. Please request a new one.", 400);
@@ -78,7 +78,7 @@ export const verifyOtp = async ({ email, otp }) => {
 
 export const resendOtp = async ({ email }) => {
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) throw new AppError("User not found", 404);
+  if (!user || user.isDeleted) throw new AppError("User not found", 404);
   if (user.isVerified) throw new AppError("Email is already verified", 400);
 
   const otp = generateOtp();
@@ -95,7 +95,7 @@ export const login = async ({ email, password, ipAddress, userAgent }) => {
     where: { email },
     include: { profile: { select: { avatarUrl: true } } }
   });
-  if (!user || !(await bcrypt.compare(password, user.password))) {
+  if (!user || user.isDeleted || !(await bcrypt.compare(password, user.password))) {
     throw new AppError("Invalid email or password", 401);
   }
   if (!user.isVerified) {
@@ -119,7 +119,7 @@ export const refresh = async (refreshToken) => {
   if (!refreshToken) throw new AppError("Missing refresh token", 401);
   const payload = jwt.verify(refreshToken, env.jwtRefreshSecret);
   const user = await prisma.user.findUnique({ where: { id: Number(payload.sub) } });
-  if (!user?.refreshTokenHash || !(await bcrypt.compare(refreshToken, user.refreshTokenHash))) {
+  if (!user || user.isDeleted || !user.refreshTokenHash || !(await bcrypt.compare(refreshToken, user.refreshTokenHash))) {
     throw new AppError("Invalid refresh token", 401);
   }
   return issueTokens(user);
@@ -136,7 +136,7 @@ export const logout = async (userId) => {
 
 export const forgotPassword = async ({ email }) => {
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) throw new AppError("No account found with this email", 404);
+  if (!user || user.isDeleted) throw new AppError("No account found with this email", 404);
   const resetOtp = generateOtp();
   const resetOtpExpiry = new Date(Date.now() + 5 * 60 * 1000);
   await prisma.user.update({ where: { email }, data: { resetOtp, resetOtpExpiry } });
@@ -146,7 +146,7 @@ export const forgotPassword = async ({ email }) => {
 
 export const verifyResetOtp = async ({ email, otp }) => {
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) throw new AppError("No account found with this email", 404);
+  if (!user || user.isDeleted) throw new AppError("No account found with this email", 404);
   if (!user.resetOtp || user.resetOtp !== otp) throw new AppError("Invalid reset OTP", 400);
   if (!user.resetOtpExpiry || new Date() > user.resetOtpExpiry) throw new AppError("Reset OTP has expired. Please request a new one.", 400);
   return { message: "OTP verified. You may now set a new password.", email };
@@ -166,7 +166,7 @@ export const validatePasswordStrength = (password) => {
 
 export const resetPassword = async ({ email, otp, password }) => {
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) throw new AppError("No account found with this email", 404);
+  if (!user || user.isDeleted) throw new AppError("No account found with this email", 404);
   if (!user.resetOtp || user.resetOtp !== otp) throw new AppError("Invalid reset OTP", 400);
   if (!user.resetOtpExpiry || new Date() > user.resetOtpExpiry) throw new AppError("Reset OTP has expired. Please request a new one.", 400);
   
@@ -182,7 +182,7 @@ export const forceChangePassword = async (userId, newPassword) => {
   validatePasswordStrength(newPassword);
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw new AppError("User not found", 404);
+  if (!user || user.isDeleted) throw new AppError("User not found", 404);
   if (!user.mustChangePassword) throw new AppError("Password change not required", 400);
 
   const bcrypt = await import("bcryptjs");

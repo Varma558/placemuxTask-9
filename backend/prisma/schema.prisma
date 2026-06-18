@@ -42,6 +42,8 @@ model User {
   mustChangePassword Boolean             @default(false) @map("must_change_password")
   role               Role                @default(STUDENT)
   isVerified         Boolean             @default(false) @map("is_verified")
+  isDeleted          Boolean             @default(false) @map("is_deleted")
+  deletedAt          DateTime?           @map("deleted_at")
   otp                String?
   otpExpiry          DateTime?           @map("otp_expiry")
   resetOtp           String?             @map("reset_otp")

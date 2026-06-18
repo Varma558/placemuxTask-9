@@ -13,6 +13,14 @@ export const getUsers = asyncHandler(async (req, res) => {
   return success(res, await adminService.listUsers({ page, limit, search, role }));
 });
 
+export const getCompanies = asyncHandler(async (req, res) => {
+  return success(res, await adminService.listCompanies());
+});
+
+export const getColleges = asyncHandler(async (req, res) => {
+  return success(res, await adminService.listColleges());
+});
+
 export const getActiveSessions = asyncHandler(async (req, res) => {
   const { page, limit, search } = req.query;
   return success(res, await adminService.listActiveSessions({ page, limit, search }));
@@ -20,6 +28,22 @@ export const getActiveSessions = asyncHandler(async (req, res) => {
 
 export const updateUserStatus = asyncHandler(async (req, res) => {
   return success(res, await adminService.updateUserStatus(req.user.id, req.params.id, req.body));
+});
+
+export const createUser = asyncHandler(async (req, res) => {
+  return success(res, await adminService.createUser(req.user.id, req.body), "Created", 201);
+});
+
+export const updateUser = asyncHandler(async (req, res) => {
+  return success(res, await adminService.updateUser(req.user.id, req.params.id, req.body));
+});
+
+export const deleteUser = asyncHandler(async (req, res) => {
+  return success(res, await adminService.deleteUser(req.user.id, req.params.id));
+});
+
+export const resetUserPassword = asyncHandler(async (req, res) => {
+  return success(res, await adminService.resetUserPassword(req.user.id, req.params.id));
 });
 
 // --- SYSTEM SETTINGS ---
